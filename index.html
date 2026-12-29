@@ -308,19 +308,19 @@ function command(t,echo){const w=t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'')
   for(let k=e==null?0:Math.max(0,w.length-6);k<(e==null?1:w.length);k++){const x=w.slice(k).join(' ');if(e?.includes(' '+x+' '))continue;for(const[re,f]of COMMANDS){const m=x.match(re);if(m)return()=>f(m)}}}
 
 // ---------- The microphone ----------
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,mic=SR?'off':'none',want=false,used={},sess=0,born=0,quick=0,offT=0,got=false,restartT=0,pauseIdx=-1;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,mic=SR?'off':'none',want=false,used={},sess=0,born=0,quick=0,offT=0,got=false,restartT=0,pauseIdx=-1,micErr='';
 const PAUSE_W=/^(?:pause|paws|paused|pauses|pausing|pose|poss|pas|pours|cause|stop|stop reading|hold on)[.!?]?$/i;
-function micOn(){if(!SR){say('This browser cannot listen.');return}if(mic==='denied')return;want=true;if(rec)return;clearTimeout(restartT);const r=rec=new SR();sess++;used={};pauseIdx=-1;born=Date.now();got=false;
+function micOn(){if(!SR){say('This browser cannot listen.');return}if(mic==='denied')return;want=true;if(rec)return;clearTimeout(restartT);const r=rec=new SR();sess++;used={};pauseIdx=-1;born=Date.now();got=false;micErr='';
   r.continuous=true;r.interimResults=true;r.maxAlternatives=5;r.lang=(navigator.language||'').startsWith('en')?navigator.language:'en-US';
-  r.onstart=()=>{if(rec!==r)return;clearTimeout(offT);mic='on';if(mode!=='idle')status()};
-  r.onresult=e=>{if(rec!==r)return;got=true;onHeard(e)};
-  r.onerror=e=>{if(rec!==r)return;console.log('mic',e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){
+  r.onstart=()=>{if(rec!==r)return;clearTimeout(offT);mic='on';if($('msg').textContent.startsWith('Microphone'))say();if(mode!=='idle')status()};
+  r.onresult=e=>{if(rec!==r)return;got=true;quick=0;onHeard(e)};
+  r.onerror=e=>{if(rec!==r)return;micErr=e.error;console.log('mic',e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){
       // Some phones want a fresh tap before the microphone may start
-      if(Date.now()-tapAt>3000)needTap();else{mic='denied';want=false;put('last',null);say('Microphone blocked.')}}else if(e.error==='audio-capture')quick=9};
-  r.onend=()=>{if(rec!==r)return;rec=null;clearTimeout(offT);if(mic==='on'){if(want)offT=setTimeout(()=>{if(mic==='on'&&!rec){mic='off';status()}},1500);else mic='off'}quick=!got&&Date.now()-born<1200?quick+1:0;
-    if(quick>5){quick=0;want=false;mic='off';status();say('Microphone stopped.')}
-    if(want)restartT=setTimeout(()=>want&&micOn(),quick*200+50)};
-  try{r.start()}catch{rec=null;if(want)restartT=setTimeout(()=>want&&micOn(),300)}}
+      if(Date.now()-tapAt>3000)needTap();else{mic='denied';want=false;put('last',null);say('Microphone blocked.')}}else if(e.error==='audio-capture')quick=Math.max(quick,3)};
+  r.onend=()=>{if(rec!==r)return;rec=null;clearTimeout(offT);if(mic==='on'){if(want)offT=setTimeout(()=>{if(mic==='on'&&!rec){mic='off';status()}},1500);else mic='off'}quick=!got&&micErr!=='no-speech'&&Date.now()-born<1500?quick+1:0;
+    if(quick>5){quick=0;want=false;mic='off';status();say('Microphone stopped'+(micErr?' ('+micErr+').':'.'))}
+    if(want)restartT=setTimeout(()=>want&&micOn(),Math.min(2000,quick*350+250))};
+  try{r.start()}catch{rec=null;if(want)restartT=setTimeout(()=>want&&micOn(),400)}}
 function micOff(){want=false;clearTimeout(restartT);clearTimeout(offT);const r=rec;rec=null;if(mic==='on')mic='off';try{r?.abort()}catch{}}
 function onHeard(e){clearTimeout(resT);const S=sess;
   // Chrome splits a phrase into several guesses, then folds them into one; drop the guesses it folded away
