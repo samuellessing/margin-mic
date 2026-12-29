@@ -101,18 +101,14 @@ body.e #msg{font-size:18px;max-width:28em}
 <div id="stat"><b id="st" role="status">Ready</b><span id="where"></span></div>
 <p id="line"></p>
 <div id="pad" hidden><p id="said"></p>
-<form id="typed"><input id="ty" autocomplete="off" placeholder="or type: annotate passive voice" aria-label="Type a command"><button>Add</button></form>
+<form id="typed"><input id="ty" autocomplete="off" placeholder="Type a note" aria-label="Type a note"><button>Add</button></form>
 <div class="row"><button type="button" data-q="underline this sentence">Underline this</button><button type="button" data-q="underline the last sentence">Underline the one before</button><button type="button" data-q="highlight this sentence">Highlight this</button><button type="button" data-q="scratch that">Scratch that</button></div></div>
 <div id="keys"><button id="back" type="button">Back</button><button id="go" type="button" disabled>Start</button><button id="skip" type="button">Skip</button></div>
-<details><summary>Voice, speed and commands</summary><div id="set">
+<details><summary>Settings</summary><div id="set">
 <label>Voice<select id="voice"></select></label>
 <label>Speed <span id="rv"></span><input id="rate" type="range" min="0.7" max="2.2" step="0.1" value="1"></label>
-<label class="o"><input type="checkbox" id="listen" checked>Listen for “pause” while reading</label>
-<label class="o"><input type="checkbox" id="confirm" checked>Say what was added</label>
-<p>On an iPhone or Mac, better voices are a free download in Settings, under Accessibility, in the spoken content voices. Browsers show some of them here.</p>
-<p><b>While it reads:</b> pause, go back, skip ahead, faster, slower. You can also go straight to “annotate…” or “underline that”.</p>
-<p><b>After a pause:</b> annotate or add note, then your words. Underline or highlight this sentence, the last sentence, the last two sentences, this paragraph, or “the sentence about…”. Say scratch that to drop the last one, and resume to carry on.</p>
-<p>Your PDF and notes stay in this browser. With a natural voice, the sentences being read are sent to Google’s Gemini to be spoken. Your browser’s speech service hears the microphone while listening is on. Footnotes, their numbers, repeated page headers and page numbers aren’t read. Skipped footnotes look faded on the page.</p>
+<label class="o"><input type="checkbox" id="listen" checked>Listen while reading</label>
+<label class="o"><input type="checkbox" id="confirm" checked>Confirm out loud</label>
 </div></details>
 </footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -269,7 +265,7 @@ async function open(buf,nm){
     say();document.body.classList.remove('e','load');
     $('pager').hidden=false;$('of').textContent='of '+P.numPages;$('pg').max=P.numPages;$('go').disabled=false;shown=-1;status();list();show(D.S[st.cur].p)
   }catch(e){if(no!==loadNo)return;console.log('open failed',e);
-    say(e.message==='scan'?'This PDF is only pictures of pages, so there is no text to read. Run text recognition (OCR) on it first, then open it again.':e.name==='PasswordException'?'This PDF is locked with a password. Save an unlocked copy and open that.':'That file could not be opened as a PDF.');document.body.classList.remove('load');document.body.classList.add('e')}}
+    say(e.message==='scan'?'No text found in that PDF.':e.name==='PasswordException'?'That PDF is locked.':'Could not open that file.');document.body.classList.remove('load');document.body.classList.add('e')}}
 
 // ---------- The page on screen ----------
 let task=null;
@@ -322,12 +318,12 @@ async function line(t){const k=akey(t);if(inflight.has(k))return inflight.get(k)
 // About two minutes ahead, three at a time, to ride out a gap in the signal
 let aheadNo=0;async function ahead(){const no=++aheadNo,doc=D,todo=[];for(let i=st.cur+1;i<Math.min(D.S.length,st.cur+16);i++)if(D.S[i].t.length<=1500)todo.push(D.S[i].t);
   const work=async()=>{while(todo.length&&no===aheadNo&&doc===D){try{await line(todo.shift());down=0}catch{return}}};await Promise.all([work(),work(),work()])}
-const WHY={limit:'The natural voice has reached its limit for today, so this is your device’s voice.'};
+const WHY={limit:'Daily voice limit reached. Using the device voice.'};
 async function cloudSay(t,done){if(t.length>1500)return speak(t,done);const my=++tok;synth?.cancel();au.pause();if(mode==='reading')ahead();
-  const slow=setTimeout(()=>my===tok&&status('Getting the voice…'),500);let b=null,why='';
+  const slow=setTimeout(()=>my===tok&&status('Loading…'),500);let b=null,why='';
   try{b=await get(akey(t));if(!b&&Date.now()<down)throw Error('down');b=b||await Promise.race([line(t),new Promise((_,x)=>setTimeout(()=>x(Error('slow')),9000))])}catch(e){why=e.message}
   clearTimeout(slow);if(my!==tok)return;
-  if(!b){if(why!=='down')down=Date.now()+(WHY[why]?600000:15000);const m=WHY[why]||'The natural voice is out of reach, so this is your device’s voice. It will switch back by itself.';if(told!==m){told=m;say(m)}status();return speak(t,done)}
+  if(!b){if(why!=='down')down=Date.now()+(WHY[why]?600000:15000);const m=WHY[why]||'No connection. Using the device voice.';if(told!==m){told=m;say(m)}status();return speak(t,done)}
   if(told){told='';say('')}
   if(auUrl)URL.revokeObjectURL(auUrl);auUrl=URL.createObjectURL(new Blob([b],{type:'audio/mpeg'}));playing=0;nudged=0;au.src=auUrl;
   au.onplaying=()=>{if(my!==tok)return;playing=my;if(isFinite(au.duration)){begun=Date.now()-au.currentTime/rate*1000;est=au.duration/rate*1000}status()};
@@ -335,24 +331,24 @@ async function cloudSay(t,done){if(t.length>1500)return speak(t,done);const my=+
   // Starting the microphone or a phone call can stop the sound: try once more, then count it as a pause
   au.onpause=()=>{if(my!==tok||au.ended||playing!==my)return;playing=0;if(nudged++){pause();return}setTimeout(()=>{if(my===tok&&au.paused&&!au.ended)au.play().catch(()=>my===tok&&pause())},250)};
   au.defaultPlaybackRate=au.playbackRate=rate;
-  au.play().catch(e=>{if(my!==tok||e.name==='AbortError')return;primed=false;halt('paused');status();say('The browser blocked the sound. Press Resume once more.')})}
+  au.play().catch(e=>{if(my!==tok||e.name==='AbortError')return;primed=false;halt('paused');status();say('Sound was blocked. Press Resume.')})}
 const utterance=(t,done)=>natural()?cloudSay(t,done):speak(t,done);
 // Headset, steering wheel and lock screen buttons
 if(navigator.mediaSession)for(const[a,f]of[['play',()=>{if(mode==='paused'||mode==='idle')resume()}],['pause',()=>pause()],['previoustrack',()=>jump(st.cur-1)],['nexttrack',()=>jump(st.cur+1)]])try{navigator.mediaSession.setActionHandler(a,f)}catch{}
 const chunks=t=>{const o=[];while(t.length>220){let k=Math.max(t.lastIndexOf(', ',220),t.lastIndexOf('; ',220),t.lastIndexOf(': ',220));if(k<60)k=t.lastIndexOf(' ',220);if(k<1)k=219;o.push(t.slice(0,k+1));t=t.slice(k+1).trim()}o.push(t);return o};
 function speak(t,done){const my=++tok,c=chunks(t);let k=0;synth?.cancel();
-  if(!synth){say('This browser cannot read aloud. Try Safari or Chrome.');return halt('paused')}
+  if(!synth){say('This browser cannot read aloud.');return halt('paused')}
   const next=()=>{if(my!==tok)return;clearTimeout(guard);if(k>=c.length)return done();
     const u=utter=new SpeechSynthesisUtterance(c[k++]);u.rate=rate;const v=synth.getVoices().find(v=>v.voiceURI===$('voice').value);if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';
     let once=false;const go=()=>{if(!once){once=true;next()}};u.onend=go;
-    u.onerror=e=>{if(my!==tok)return;if(e.error==='not-allowed'){halt('paused');say('The browser blocked the sound. Press Resume once more.')}else if(e.error==='interrupted'||e.error==='canceled'){halt('paused')}else go()};
+    u.onerror=e=>{if(my!==tok)return;if(e.error==='not-allowed'){halt('paused');say('Sound was blocked. Press Resume.')}else if(e.error==='interrupted'||e.error==='canceled'){halt('paused')}else go()};
     guard=setTimeout(()=>{if(my===tok&&!once){synth.cancel();setTimeout(go,60)}},u.text.length*150/rate+9000);
     synth.speak(u);synth.resume?.()};
   setTimeout(next,40)}
 const frac=()=>mode==='reading'?Math.min(1,(Date.now()-begun)/est):frac0;
 function read(){if(!D)return;mode='reading';const s=D.S[st.cur];begun=Date.now();est=s.t.length*66/rate+250;if(rec?.continuous)try{rec.abort()}catch{}status();show(s.p);keep();
   utterance(s.t,()=>{if(st.cur<D.S.length-1){st.cur++;read()}else finish()})}
-function finish(){halt('idle');st.cur=0;keep();status('That is the end. Your notes are ready to save.');list()}
+function finish(){halt('idle');st.cur=0;keep();status('Finished');list()}
 function halt(m){frac0=frac();mode=m;tok++;clearTimeout(guard);synth?.cancel();aheadNo++;au.pause()}
 function jump(i){st.cur=Math.max(0,Math.min(D.S.length-1,i));frac0=.5;if(mode==='reading')read();else{keep();show(D.S[st.cur].p);status()}}
 let ac;function beep(f){try{ac||=new(window.AudioContext||webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.2)}catch{}}
@@ -363,7 +359,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode!=='i
 let anchor=0,af=0,heard=new Map(),resT=0;
 function pause(){if(mode!=='reading'&&mode!=='confirm')return;const was=mode;halt('paused');if(was==='reading'){anchor=st.cur;af=frac0}heard.clear();beep(520);micOn();status();said()}
 function phrases(){return[...heard.values()].filter(Boolean)}
-function said(){$('said').textContent=phrases().join(' · ')||(mic==='on'?'Listening. Say “annotate”, “underline that”, or “resume”.':'Type a command below, then press Resume.')}
+function said(){$('said').textContent=phrases().join(' · ')}
 function commit(){const ph=phrases();heard.clear();if(!ph.length)return'';
   const r=Core.parse(ph),h=Core.here(anchor,af),v={id:uid(),t:Date.now(),i:h,said:ph.join('. '),loose:r.loose.join('. '),marks:[]};let lost=0,wiped=0;
   while(r.wipe-->0){const e=[...st.ev].filter(e=>e.marks.length).sort((a,b)=>b.t-a.t)[0];if(e){e.marks.pop();wiped++;if(!e.marks.length&&!e.loose)st.ev=st.ev.filter(x=>x!==e)}}
@@ -373,13 +369,13 @@ function commit(){const ph=phrases();heard.clear();if(!ph.length)return'';
     v.marks.push(m)}
   if(v.marks.length||v.loose)st.ev.push(v);keep();list();paint(false);
   const n=k=>v.marks.filter(m=>m.type===k&&m.from!=null).length;
-  return[n('note')&&'Noted',n('underline')&&'Underlined',n('highlight')&&'Highlighted',wiped&&'Removed',lost&&'One mark needs you to pick the sentence later'].filter(Boolean).join('. ')}
+  return[n('note')&&'Noted',n('underline')&&'Underlined',n('highlight')&&'Highlighted',wiped&&'Removed',lost&&'One mark not placed'].filter(Boolean).join('. ')}
 function resume(){clearTimeout(resT);if(!D)return;prime();say();const msg=mode==='paused'?commit():'';awake();if($('listen').checked)micOn();else micOff();
   if(msg&&$('confirm').checked){mode='confirm';status();utterance(msg+'.',read)}else{if(msg)beep(780);read()}}
 $('go').onclick=()=>{if(mode==='reading'||mode==='confirm')pause();else resume()};
 $('back').onclick=()=>D&&jump(st.cur-1);$('skip').onclick=()=>D&&jump(st.cur+1);
 const typed=t=>{if(mode!=='paused')return;heard.set('t'+uid(),t);said();if(Core.RES.test(t)){heard.set([...heard.keys()].pop(),t.replace(Core.RES,''));resume()}};
-$('typed').onsubmit=e=>{e.preventDefault();const t=$('ty').value.trim();if(t){$('ty').value='';typed(t)}};
+$('typed').onsubmit=e=>{e.preventDefault();const t=$('ty').value.trim();if(t){$('ty').value='';const c=Core.parse([t]);typed(c.actions.length||c.wipe||Core.RES.test(t)?t:'annotate '+t)}};
 document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>typed(b.dataset.q));
 addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('input,textarea,select,button,summary')){e.preventDefault();$('go').disabled||$('go').click()}});
 
@@ -388,12 +384,12 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,m
 function micOn(){if(!SR||mic==='denied')return;want=true;if(rec)return;const r=rec=new SR();sess++;used={};born=Date.now();got=false;
   // One phrase at a time while reading: in continuous mode Chrome sits on a lone “pause” for seconds or drops it
   r.continuous=mode!=='reading';r.interimResults=true;r.maxAlternatives=5;r.lang=(navigator.language||'').startsWith('en')?navigator.language:'en-US';
-  r.onstart=()=>{clearTimeout(offT);mic='on';try{delete sessionStorage.mmAsk}catch{}status();if(mode==='paused')said()};r.onresult=e=>{got=true;onHeard(e)};
-  r.onerror=e=>{console.log('mic',e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){mic='denied';want=false;say('The microphone is not available here. If you just allowed it, reload and press Start. You can also type your notes after a pause.')}else if(e.error==='audio-capture')quick=9};
+  r.onstart=()=>{clearTimeout(offT);mic='on';status();if(mode==='paused')said()};r.onresult=e=>{got=true;onHeard(e)};
+  r.onerror=e=>{console.log('mic',e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){mic='denied';want=false;say('Microphone blocked.')}else if(e.error==='audio-capture')quick=9};
   r.onend=()=>{rec=null;clearTimeout(offT);if(mic==='on'){if(want)offT=setTimeout(()=>{if(mic==='on'){mic='off';status()}},1500);else mic='off'}quick=!got&&Date.now()-born<1200?quick+1:0;
-    if(quick>5){quick=0;if(mode==='reading'){$('listen').checked=false;want=false;say('This phone will not listen while it reads. Tap the big button to pause, then speak. It will hear “resume”.')}else{want=false;say('The microphone keeps stopping. Type your note, or press Resume.')}}
+    if(quick>5){quick=0;if(mode==='reading'){$('listen').checked=false;want=false;say('Mic unavailable while reading.')}else{want=false;say('Microphone stopped.')}}
     status();if(want)setTimeout(()=>want&&micOn(),quick*200+20)};
-  try{sessionStorage.mmAsk=1}catch{}try{r.start()}catch{rec=null}}
+  try{r.start()}catch{rec=null}}
 function micOff(){want=false;try{rec?.abort()}catch{}}
 function onHeard(e){clearTimeout(resT);const S=sess;
   // Chrome splits a phrase into several guesses, then folds them into one; drop the guesses it folded away
@@ -415,7 +411,7 @@ function onHeard(e){clearTimeout(resT);const S=sess;
 function pace(d){rate=Math.max(.7,Math.min(2.2,+(rate+d).toFixed(1)));$('rate').value=rate;prefs.rate=rate;savePrefs();$('rv').textContent=rate+'×';if(mode!=='reading')return;if(playing===tok&&natural()){au.playbackRate=rate;begun=Date.now()-au.currentTime/rate*1000;est=au.duration/rate*1000}else read()}
 rate=prefs.rate||1;pace(0);['listen','confirm'].forEach(k=>{if(prefs[k]===false)$(k).checked=false;$(k).onchange=()=>{prefs[k]=$(k).checked;savePrefs();if(k==='listen'&&mode==='reading')$(k).checked?micOn():micOff()}});
 $('rate').oninput=()=>$('rv').textContent=$('rate').value+'×';$('rate').onchange=()=>pace($('rate').value-rate);$('voice').onchange=()=>{prefs.voice=$('voice').value;savePrefs();if(mode==='reading'){read()}};
-function status(t){$('st').textContent=t||(mode==='reading'?(mic==='on'?'Reading. Say “pause” any time':'Reading. The mic is off, tap to pause'):mode==='confirm'?'Got it':mode==='paused'?(mic==='on'?'Paused, listening':'Paused'):'Ready');
+function status(t){$('st').textContent=t||(mode==='reading'?(mic==='on'?'Reading':'Reading, mic off'):mode==='confirm'?'Got it':mode==='paused'?(mic==='on'?'Listening':'Paused'):'Ready');
   $('go').textContent=mode==='reading'||mode==='confirm'?'Pause':mode==='paused'?'Resume':'Start';$('pad').hidden=mode!=='paused';$('line').hidden=mode==='paused';if(D)$('line').textContent=D.S[st.cur].t;
   if(D)$('where').textContent=`Page ${D.S[st.cur].p+1}, ${Math.round((st.cur+1)/D.S.length*100)}%`}
 
@@ -423,11 +419,11 @@ function status(t){$('st').textContent=t||(mode==='reading'?(mic==='on'?'Reading
 // ---------- The notes ----------
 const quote=(a,b)=>D.S.slice(a,b+1).map(s=>s.t).join(' '),short=t=>t.length>230?t.slice(0,150).trim()+' … '+t.slice(-60).trim():t;
 const V={note:'Note',underline:'Underlined',highlight:'Highlighted'},sorted=()=>[...st.ev].sort((a,b)=>a.i-b.i||a.t-b.t);
-function list(){const n=st.ev.reduce((k,v)=>k+v.marks.length,0);$('nh').textContent=n?`${n} ${n===1?'mark':'marks'} on this paper`:'No marks yet';
+function list(){const n=st.ev.reduce((k,v)=>k+v.marks.length,0);$('nh').textContent=n?`${n} ${n===1?'mark':'marks'}`:'No marks yet';
   $('tabs').textContent=document.body.classList.contains('n')?'Paper':`Notes (${n})`;['save','docx','copy'].forEach(i=>$(i).disabled=!n);
   $('list').innerHTML=D?sorted().map(v=>`<article data-v="${esc(v.id)}"><p class="w"><span>Page ${D.S[v.i].p+1}</span><span>${esc(new Date(v.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}</span></p>`+
-    v.marks.map(m=>`<div class="mk" data-m="${esc(m.id)}"><b>${V[m.type]}</b><blockquote>${m.from==null?'Could not find “'+esc(m.want||'')+'”. Use the buttons to pick the sentence.':esc(short(quote(m.from,m.to)))}</blockquote>${m.type==='note'?`<textarea rows="1" aria-label="Note text">${esc(m.text)}</textarea>`:''}<div class="row"><button type="button" data-a="-1">Sentence before</button><button type="button" data-a="1">Sentence after</button><button type="button" data-a="go">Show</button><button type="button" data-a="x">Delete</button></div></div>`).join('')+
-    (v.loose?`<p>Heard, not added: “${esc(v.loose)}”</p><div class="row"><button type="button" data-a="note">Make it a note</button><button type="button" data-a="drop">Dismiss</button></div>`:'')+`</article>`).join('')||'<p>Press Start, say “pause”, then “annotate” and whatever you want in the margin. Say “resume” to carry on. Each one lands here with the sentence you were hearing.</p>':''}
+    v.marks.map(m=>`<div class="mk" data-m="${esc(m.id)}"><b>${V[m.type]}</b><blockquote>${m.from==null?'Could not find “'+esc(m.want||'')+'”':esc(short(quote(m.from,m.to)))}</blockquote>${m.type==='note'?`<textarea rows="1" aria-label="Note text">${esc(m.text)}</textarea>`:''}<div class="row"><button type="button" data-a="-1">Sentence before</button><button type="button" data-a="1">Sentence after</button><button type="button" data-a="go">Show</button><button type="button" data-a="x">Delete</button></div></div>`).join('')+
+    (v.loose?`<p>Heard, not added: “${esc(v.loose)}”</p><div class="row"><button type="button" data-a="note">Make it a note</button><button type="button" data-a="drop">Dismiss</button></div>`:'')+`</article>`).join('')||'':''}
 let gone=null;
 $('list').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const v=st.ev.find(v=>v.id===b.closest('article').dataset.v),m=v.marks.find(m=>m.id===b.closest('.mk')?.dataset.m),a=b.dataset.a;
   if(a==='note'){v.marks.push({id:uid(),type:'note',from:v.i,to:v.i,text:v.loose});v.loose=''}
@@ -443,7 +439,7 @@ $('tabs').onclick=()=>{document.body.classList.toggle('n');list();if(!document.b
 // ---------- Saving ----------
 let dl=null,framed=false;
 async function give(data,filename){const blob=data instanceof Blob?data:new Blob([data],{type:'application/pdf'});
-  if(dl){try{await dl.save({filename,data:blob});say('Saved '+filename)}catch(e){say(e.code==='declined'?'Not saved.':'The file could not be saved here. Open this page in a browser on a computer.')}return}
+  if(dl){try{await dl.save({filename,data:blob});say('Saved '+filename)}catch(e){say(e.code==='declined'?'Not saved.':'Could not save the file.')}return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);say(framed?'If nothing downloads, open this page in its own browser tab.':'Saved '+filename)}
 const stemName=()=>name.replace(/\.pdf$/i,'');
 async function annotated(margin){const doc=await PDFDocument.load(bytes,{ignoreEncryption:true,updateMetadata:false});if(doc.isEncrypted)throw Error('locked');
@@ -469,9 +465,9 @@ async function annotated(margin){const doc=await PDFDocument.load(bytes,{ignoreE
     let floor=b.y+16;for(let k=N.length-1;k>=0;k--){const h=B[k].length*z*1.25+8;if(ys[k]-h<floor)ys[k]=floor+h;floor=ys[k]}
     N.forEach((n,k)=>{page.drawLine({start:{x:Math.max(n.x,edge)+3,y:n.y-4},end:{x:x0+7,y:ys[k]-z*.6},thickness:.5,color:rgb(.75,.06,.17),opacity:.6});B[k].forEach((l,j)=>page.drawText(l,{x:x0+11,y:ys[k]-z-j*z*1.25,size:z,font,color:rgb(.75,.06,.17)}))})}
   return doc.save()}
-$('save').onclick=async()=>{const b=$('save');b.disabled=true;b.textContent='Making the PDF…';try{await give(await annotated($('how-margin').checked),stemName()+' (annotated).pdf')}catch(e){console.log('save failed',e);say(e.message==='locked'?'This PDF is protected against changes. Save the notes for Word instead.':'The PDF could not be written. Save the notes for Word instead.')}b.disabled=false;b.textContent='Save annotated PDF'};
+$('save').onclick=async()=>{const b=$('save');b.disabled=true;b.textContent='Making the PDF…';try{await give(await annotated($('how-margin').checked),stemName()+' (annotated).pdf')}catch(e){console.log('save failed',e);say(e.message==='locked'?'That PDF is protected. Save notes for Word instead.':'Could not write the PDF. Save notes for Word instead.')}b.disabled=false;b.textContent='Save annotated PDF'};
 const rows=()=>sorted().flatMap(v=>v.marks.map(m=>({p:D.S[m.from??v.i].p+1,q:m.from==null?'':quote(m.from,m.to),k:V[m.type],t:m.type==='note'?m.text:m.from==null?'Sentence not found: '+(m.want||''):''}))).sort((a,b)=>a.p-b.p);
-$('copy').onclick=async()=>{const t=`Notes on ${stemName()}\n\n`+rows().map(r=>`Page ${r.p}. ${r.k}${r.t?': '+r.t:''}\n${r.q?'“'+r.q+'”\n':''}`).join('\n');try{await navigator.clipboard.writeText(t);say('Notes copied.')}catch{say('Copying is blocked here. Save the notes for Word instead.')}};
+$('copy').onclick=async()=>{const t=`Notes on ${stemName()}\n\n`+rows().map(r=>`Page ${r.p}. ${r.k}${r.t?': '+r.t:''}\n${r.q?'“'+r.q+'”\n':''}`).join('\n');try{await navigator.clipboard.writeText(t);say('Notes copied.')}catch{say('Could not copy.')}};
 async function wordFile(){const x=t=>esc(t).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,''),p=(t,r='',q='')=>`<w:p><w:pPr>${q}</w:pPr><w:r><w:rPr>${r}</w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r></w:p>`;let last=0;
   const body=p('Notes on '+stemName(),'<w:b/><w:sz w:val="36"/>')+rows().map(r=>(r.p!==last?(last=r.p,p('Page '+r.p,'<w:b/><w:sz w:val="26"/>','<w:keepNext/><w:spacing w:before="280"/>')):'')+p(r.k+(r.t?': '+r.t:''),r.t?'':'<w:color w:val="C0102C"/>','<w:spacing w:before="120"/>')+(r.q?p('“'+r.q+'”','<w:i/><w:color w:val="555555"/>','<w:ind w:left="360"/>'):'')).join('');
   const z=new JSZip(),h='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -485,7 +481,7 @@ $('docx').onclick=async()=>give(await wordFile(),stemName()+' (notes).docx');
 $('pdf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)open(await f.arrayBuffer(),f.name)};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',async e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)open(await f.arrayBuffer(),f.name)});
 addEventListener('pagehide',()=>{keep();synth?.cancel()});
-get('last').then(async l=>{if(l?.bytes)await open(l.bytes,l.name);let a;try{a=sessionStorage.mmAsk;delete sessionStorage.mmAsk}catch{}if(a&&D)say('If you just allowed the microphone, press Start again and say “pause” any time.')});
+get('last').then(async l=>{if(l?.bytes)await open(l.bytes,l.name);});
 window.__mm={get D(){return D},get st(){return st},get mode(){return mode},annotated,wordFile,onHeard,open,refresh(){status();list();show(D.S[st.cur].p)}};
 }
 </script></body></html>
