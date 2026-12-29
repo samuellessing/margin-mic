@@ -77,13 +77,19 @@ footer{padding:10px 12px calc(8px + env(safe-area-inset-bottom,0px));max-height:
 body{grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.1fr)}footer{grid-column:2;grid-row:1/3;border-top:0;border-left:1.5px solid var(--line);max-height:none;padding-top:12px}
 h1{display:none}header{justify-content:flex-start}#line{-webkit-line-clamp:3}#keys button{min-height:110px}
 }
-</style></head><body>
+/* Nothing open yet */
+#empty{display:none}
+body.e{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}body.e footer,body.e #notes,body.e #tabs,body.e #sheet{display:none}body.e header .file{position:absolute;opacity:0;pointer-events:none}body.e:has(#pdf:focus-visible) #empty .file{outline:3px solid var(--ink);outline-offset:3px}body.e main{grid-template-columns:minmax(0,1fr)}
+body.e h1{display:block}body.e #view{display:grid;align-content:center;justify-items:center;text-align:center;gap:20px;padding:0 10px 12vh}
+body.e:not(.load) #empty{display:grid;justify-items:center;gap:20px}#empty .file{font:700 28px/1.1 Besley,Georgia,serif;background:var(--btn);border-color:var(--btn);color:#fff;padding:26px 40px}#empty p{margin:0;max-width:24em;font-size:18px}
+body.e #msg{font-size:18px;max-width:28em}
+</style></head><body class="e">
 <header><h1>Margin Mic</h1>
 <button id="tabs" type="button">Notes</button>
-<button id="demo" type="button" hidden>Sample paper</button>
 <label class="file">Open a PDF<input id="pdf" type="file" accept="application/pdf,.pdf"></label></header>
 <main>
-<section id="view" aria-label="The paper"><div id="msg" role="status">Opening the sample paper…</div>
+<section id="view" aria-label="The paper"><div id="msg" role="status" hidden></div>
+<div id="empty"><label class="file" for="pdf">Open a PDF</label><p>It will be read aloud, without the footnotes. Say “pause” to stop and add a note by voice.</p></div>
 <div id="pager" hidden><button id="prev" type="button" aria-label="Previous page">‹</button><label>Page <input aria-label="Page number" id="pg" type="number" min="1" inputmode="numeric"></label><span id="of"></span><button id="next" type="button" aria-label="Next page">›</button><button id="zoom" type="button">Zoom</button><button id="here" type="button">Start here</button></div>
 <div id="sheet"></div></section>
 <section id="notes" aria-label="Notes"><h2 id="nh">Notes</h2>
@@ -237,7 +243,7 @@ return{build,split,rects,parse,target,trigger,here,RES}})();
 const $=i=>document.getElementById(i),{PDFDocument,StandardFonts,rgb,PDFHexString}=PDFLib;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),uid=()=>Math.random().toString(36).slice(2,9);
 pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-let D=null,pdf=null,bytes=null,name='',key='',st={cur:0,ev:[]},mode='idle',shown=-1,isDemo=false,loadNo=0;
+let D=null,pdf=null,bytes=null,name='',key='',st={cur:0,ev:[]},mode='idle',shown=-1,loadNo=0;
 
 // ---------- Keep everything in this browser ----------
 const idb=new Promise(r=>{try{const q=indexedDB.open('margin-mic',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
@@ -249,21 +255,21 @@ const keep=()=>{if(D){st.q={};for(const i of [st.cur,...st.ev.flatMap(v=>[v.i,..
 const say=(t='')=>{$('msg').textContent=t;$('msg').hidden=!t};
 
 // ---------- Open a PDF ----------
-async function open(buf,nm,demo){
-  const no=++loadNo;halt('idle');D=null;$('go').disabled=true;$('pager').hidden=true;$('sheet').innerHTML='';say('Opening '+nm+'…');
+async function open(buf,nm){
+  const no=++loadNo;halt('idle');D=null;$('go').disabled=true;$('pager').hidden=true;$('sheet').innerHTML='';document.body.classList.remove('n');document.body.classList.add('e','load');say('Opening '+nm+'…');
   try{const copy=buf.slice(0),P=await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0))}).promise,pages=[];
     for(let n=1;n<=P.numPages;n++){const pg=await P.getPage(n),vp=pg.getViewport({scale:1}),tc=await pg.getTextContent();if(no!==loadNo)return;
       pages.push({w:vp.width,h:vp.height,vp,items:tc.items.filter(t=>t.str!==undefined).map(t=>{const m=pdfjsLib.Util.transform(vp.transform,t.transform);return{s:t.str,x:m[4],y:m[5],w:t.width,fs:Math.hypot(m[2],m[3])}})});
       if(n%10===0){say(`Reading the text: page ${n} of ${P.numPages}`);await new Promise(r=>setTimeout(r))}}
     const doc=Core.build(pages);if(!doc.S.length)throw Error('scan');
-    pdf=P;D=doc;bytes=copy;name=nm;isDemo=!!demo;key=demo?'demo':nm+':'+copy.byteLength;$('demo').hidden=isDemo;
+    pdf=P;D=doc;bytes=copy;name=nm;key=nm+':'+copy.byteLength;
     const old=await get('doc:'+key);st=old?.ev?old:{cur:0,ev:[]};const mv=i=>{const t=st.q?.[i];if(i==null||!t||D.S[i]?.t===t)return i==null?i:Math.min(i,D.S.length-1);let b=-1;D.S.forEach((s,k)=>{if(s.t.slice(0,40)===t.slice(0,40)&&(b<0||Math.abs(k-i)<Math.abs(b-i)))b=k});return b<0?Math.min(i,D.S.length-1):b};
     st.cur=mv(st.cur);st.ev.forEach(v=>{v.i=mv(v.i);v.marks.forEach(m=>{m.from=mv(m.from);m.to=mv(m.to)})});st.cur=Math.min(st.cur,D.S.length-1);
-    if(demo&&!old)seed();put('last',{name:nm,bytes:demo?null:copy,demo:isDemo});sweep();try{navigator.mediaSession.metadata=new MediaMetadata({title:nm,artist:'Margin Mic'})}catch{}
-    say(demo?'A made-up sample with example notes. Press Start, or open your own PDF.':'');
+    put('last',{name:nm,bytes:copy});sweep();try{navigator.mediaSession.metadata=new MediaMetadata({title:nm,artist:'Margin Mic'})}catch{}
+    say();document.body.classList.remove('e','load');
     $('pager').hidden=false;$('of').textContent='of '+P.numPages;$('pg').max=P.numPages;$('go').disabled=false;shown=-1;status();list();show(D.S[st.cur].p)
   }catch(e){if(no!==loadNo)return;console.log('open failed',e);
-    say(e.message==='scan'?'This PDF is only pictures of pages, so there is no text to read. Run text recognition (OCR) on it first, then open it again.':e.name==='PasswordException'?'This PDF is locked with a password. Save an unlocked copy and open that.':'That file could not be opened as a PDF.');$('demo').hidden=false}}
+    say(e.message==='scan'?'This PDF is only pictures of pages, so there is no text to read. Run text recognition (OCR) on it first, then open it again.':e.name==='PasswordException'?'This PDF is locked with a password. Save an unlocked copy and open that.':'That file could not be opened as a PDF.');document.body.classList.remove('load');document.body.classList.add('e')}}
 
 // ---------- The page on screen ----------
 let task=null;
@@ -368,7 +374,7 @@ function commit(){const ph=phrases();heard.clear();if(!ph.length)return'';
   if(v.marks.length||v.loose)st.ev.push(v);keep();list();paint(false);
   const n=k=>v.marks.filter(m=>m.type===k&&m.from!=null).length;
   return[n('note')&&'Noted',n('underline')&&'Underlined',n('highlight')&&'Highlighted',wiped&&'Removed',lost&&'One mark needs you to pick the sentence later'].filter(Boolean).join('. ')}
-function resume(){clearTimeout(resT);if(!D)return;prime();say(isDemo?'A made-up sample with example notes.':'');const msg=mode==='paused'?commit():'';awake();if($('listen').checked)micOn();else micOff();
+function resume(){clearTimeout(resT);if(!D)return;prime();say();const msg=mode==='paused'?commit():'';awake();if($('listen').checked)micOn();else micOff();
   if(msg&&$('confirm').checked){mode='confirm';status();utterance(msg+'.',read)}else{if(msg)beep(780);read()}}
 $('go').onclick=()=>{if(mode==='reading'||mode==='confirm')pause();else resume()};
 $('back').onclick=()=>D&&jump(st.cur-1);$('skip').onclick=()=>D&&jump(st.cur+1);
@@ -475,31 +481,11 @@ async function wordFile(){const x=t=>esc(t).replace(/[\u0000-\u0008\u000b\u000c\
   return z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})}
 $('docx').onclick=async()=>give(await wordFile(),stemName()+' (notes).docx');
 
-// ---------- A sample paper, so there is something to hear at once ----------
-const PAPER=[['h','The Factory Bell and the Making of Time'],
-['p','Before the factory, most working people did not need to know the hour. The day was measured by tasks, and a task took as long as it took. When the mills arrived, this older sense of time was replaced by the bell. This paper argues that the bell did more than call people to work; it taught them to think of time as something that could be spent, saved, and stolen.'],
-['p','The bell was rung before dawn. Gates were locked a few minutes later, and those who came late were fined. It is obvious that everybody hated this system. Workers complained that the clocks were moved forward in the morning and back at night, and few of them owned a watch that could prove it. In this way the ownership of a clock became a kind of power.'],
-['p','E. P. Thompson made the best known version of this argument in 1967.^1 He described a shift from work ordered by tasks to work ordered by the clock. Thompson was interested in discipline, but he was also interested in what people did with the lesson. The first generation was taught the importance of time; the next formed committees to shorten the working day.'],
-['p','Not every historian accepts so clean a break. Church bells had divided the day for centuries before any mill was built.^2 Farm households also kept strict hours when the harvest was at risk. Therefore the factory did not invent time discipline, although it did invent time discipline.'],
-['p','Schools extended the lesson to children. A pupil who learned to line up at the sound of a bell had already learned the first rule of the mill. Sunday schools rewarded punctual children with small prizes. The habit was formed long before the wage was paid.'],
-['p','The bell has mostly gone, but the idea it carried has not. We still speak of saving an hour, wasting a morning, and buying time. The factory bell matters because it shows that even the most natural things, like the length of a day, have a history.']];
-const FN=[['1  E. P. Thompson, “Time, Work-Discipline, and Industrial Capitalism,” Past & Present 38','(1967): 56–97. This footnote is here to show that notes are skipped when the paper is read.'],['2  A sample footnote. It should never be read aloud, and neither should its number.']];
-async function paper(){const d=await PDFDocument.create(),R=await d.embedFont(StandardFonts.TimesRoman),B=await d.embedFont(StandardFonts.TimesRomanBold);let pg,y,n=0,due=[];
-  const foot=()=>{let f=60+due.flat().length*13;if(due.length)pg.drawLine({start:{x:81,y:f+14},end:{x:225,y:f+14},thickness:.6});due.flat().forEach(t=>{pg.drawText(t,{x:81,y:f,size:10,font:R});f-=13});due=[]};
-  const np=()=>{if(pg)foot();pg=d.addPage([612,792]);n++;y=700;pg.drawText('Sample paper  '+n,{x:460,y:748,size:11,font:R})};np();
-  const bare=w=>w.replace(/\^\d/,'');
-  for(const[k,t]of PAPER){const f=k==='h'?B:R,z=k==='h'?18:13,L=[[]];let w=k==='h'?0:36;const sp=f.widthOfTextAtSize(' ',z);
-    for(const q of t.split(' ')){const x=f.widthOfTextAtSize(bare(q),z)+(q===bare(q)?0:5);if(w+x>450){L.push([]);w=0}L[L.length-1].push(q);w+=x+sp}
-    L.forEach((ws,j)=>{if(y<130)np();let x=81+(k!=='h'&&!j?36:0),buf='';const flush=()=>{if(buf){pg.drawText(buf,{x,y,size:z,font:f});x+=f.widthOfTextAtSize(buf,z);buf=''}};
-      for(const q of ws){const m=q.match(/\^(\d)/);buf+=bare(q);if(m){flush();pg.drawText(m[1],{x,y:y+5,size:8,font:f});x+=5;due.push(FN[m[1]-1])}buf+=' '}flush();y-=k==='h'?40:25})}
-  foot();return(await d.save()).buffer}
-function seed(){const at=s=>D.S.findIndex(q=>q.t.includes(s)),t=Date.now()-6e5,mk=(k,s,x,said,j)=>{const i=at(s);if(i>=0)st.ev.push({id:uid(),t:t+j*9e4,i,said,loose:'',marks:[{id:uid(),type:k,from:i,to:i,text:x}]})};
-  mk('underline','This paper argues','','underline that sentence',0);mk('note','It is obvious','Says who? Needs a source.','annotate says who needs a source',1);mk('note','Therefore the factory','This contradicts itself.','annotate this contradicts itself',2);st.cur=Math.max(0,at('The bell was rung'))}
-const demo=async()=>open(await paper(),'Sample paper.pdf',true);$('demo').onclick=demo;
+// ---------- Start ----------
 $('pdf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)open(await f.arrayBuffer(),f.name)};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',async e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)open(await f.arrayBuffer(),f.name)});
 addEventListener('pagehide',()=>{keep();synth?.cancel()});
-get('last').then(async l=>{await(l?.bytes?open(l.bytes,l.name):demo());let a;try{a=sessionStorage.mmAsk;delete sessionStorage.mmAsk}catch{}if(a&&D)say('If you just allowed the microphone, press Start again and say “pause” any time.')});
-window.__mm={get D(){return D},get st(){return st},get mode(){return mode},annotated,wordFile,onHeard,open};
+get('last').then(async l=>{if(l?.bytes)await open(l.bytes,l.name);let a;try{a=sessionStorage.mmAsk;delete sessionStorage.mmAsk}catch{}if(a&&D)say('If you just allowed the microphone, press Start again and say “pause” any time.')});
+window.__mm={get D(){return D},get st(){return st},get mode(){return mode},annotated,wordFile,onHeard,open,refresh(){status();list();show(D.S[st.cur].p)}};
 }
 </script></body></html>
