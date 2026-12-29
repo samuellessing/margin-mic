@@ -10,7 +10,7 @@ t('embedded word',()=>assert.deepEqual(P('annotate you should highlight the tens
 t('scratch',()=>assert.deepEqual(P('annotate foo','scratch that','annotate bar'),['note:Bar']));
 t('loose',()=>assert.deepEqual(C.parse(['stop hitting your brother']),{actions:[],loose:['stop hitting your brother'],wipe:0}));
 t('wipe',()=>assert.equal(C.parse(['scratch that']).wipe,1));
-t('resume',()=>{assert(C.RES.test('annotate foo resume'));assert(C.RES.test('Resume.'));assert(!C.RES.test('resume the argument here'))});
+t('resume',()=>{assert(C.RES.test('annotate foo resume'));assert(C.RES.test('Resume.'));assert(C.RES.test('unpause'));assert(C.RES.test('annotate foo unpause it'));assert(!C.RES.test('resume the argument here'))});
 t('echo',()=>{assert.equal(C.trigger('there was a pause in the','then there was a pause in the work'),null);assert.equal(C.trigger('the mills pause','the mills arrived').word,'pause');assert.equal(C.trigger('unstoppable','x'),null)});
 t('split',()=>assert.equal(C.split('Dr. Smith (see p. 12) wrote. E. P. Thompson agreed. Yes?',0,56).length,3));
 const D={S:['The mills arrived early.','Church bells divided the day.','Workers owned few watches.','Late workers were fined.'].map((x,i)=>({t:x,para:i>>1}))};

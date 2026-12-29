@@ -126,7 +126,7 @@ function rects(D,q){const R=D.runs;let lo=0,hi=R.length;while(lo<hi){const m=lo+
 const NOTE="annotate|annotates|an notate|and notate|(?:add|make|take|leave) (?:a |an |another |the )?(?:note|annotation|comment)|new note",CMD=`(${NOTE}|underline|highlight)`;
 const SCR=/^(.*?)\s*\b(?:scratch that|never ?mind|cancel that|delete that)[.!]?$/i;
 const TRIG=new RegExp(`\\b(pause|paws|paused|pauses|pausing|pose|poss|pas|pours|cause|stop reading|stop|hold on|go back|skip ahead|faster|slower|${NOTE}|underline|highlight)\\b`,'gi');
-const RES=/(?:^|\s)(?:okay |ok )?(?:resume|resumes|résumé|keep reading|continue reading|keep going)[.!]?$/i;
+const RES=/(?:^|\s)(?:okay |ok )?(?:resume|resumes|résumé|un-?pause(?: it)?|keep reading|continue(?: reading)?|keep going)[.!]?$/i;
 const isNote=c=>!/^(underline|highlight)$/i.test(c);
 // Which spoken trigger is the listener's, not the reader's own voice coming back through the mic
 function trigger(h,echo){const e=' '+echo.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ';let m;TRIG.lastIndex=0;
@@ -251,7 +251,7 @@ if(navigator.mediaSession)for(const[a,f]of[['play',()=>{if(mode==='paused'||mode
 
 // ---------- Reading ----------
 const frac=()=>mode==='reading'?Math.min(1,(Date.now()-begun)/est):frac0;
-function read(){if(!D)return;mode='reading';const s=D.S[st.cur];begun=Date.now();est=s.t.length*66/rate+250;if(rec?.continuous)try{rec.abort()}catch{}status();show(s.p);keep();ahead();
+function read(){if(!D)return;mode='reading';const s=D.S[st.cur];begun=Date.now();est=s.t.length*66/rate+250;status();show(s.p);keep();ahead();
   utter(s.t,()=>{if(st.cur<D.S.length-1){st.cur++;read()}else{mode='idle';tell('The end')}})}
 function halt(m){frac0=frac();mode=m;tok++;aheadNo++;au.pause()}
 function jump(i){st.cur=Math.max(0,Math.min(D.S.length-1,i));frac0=.5;read()}
@@ -308,34 +308,36 @@ function command(t,echo){const w=t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'')
   for(let k=e==null?0:Math.max(0,w.length-6);k<(e==null?1:w.length);k++){const x=w.slice(k).join(' ');if(e?.includes(' '+x+' '))continue;for(const[re,f]of COMMANDS){const m=x.match(re);if(m)return()=>f(m)}}}
 
 // ---------- The microphone ----------
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,mic=SR?'off':'none',want=false,used={},sess=0,born=0,quick=0,offT=0,got=false;
-function micOn(){if(!SR){say('This browser cannot listen.');return}if(mic==='denied')return;want=true;if(rec)return;const r=rec=new SR();sess++;used={};born=Date.now();got=false;
-  // One phrase at a time while reading: in continuous mode Chrome sits on a lone “pause” for seconds or drops it
-  r.continuous=mode==='paused';r.interimResults=true;r.maxAlternatives=5;r.lang=(navigator.language||'').startsWith('en')?navigator.language:'en-US';
-  r.onstart=()=>{clearTimeout(offT);mic='on';if(mode!=='idle'&&playing===tok||mode==='paused')status()};r.onresult=e=>{got=true;onHeard(e)};
-  r.onerror=e=>{console.log('mic',e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,mic=SR?'off':'none',want=false,used={},sess=0,born=0,quick=0,offT=0,got=false,restartT=0,pauseIdx=-1;
+const PAUSE_W=/^(?:pause|paws|paused|pauses|pausing|pose|poss|pas|pours|cause|stop|stop reading|hold on)[.!?]?$/i;
+function micOn(){if(!SR){say('This browser cannot listen.');return}if(mic==='denied')return;want=true;if(rec)return;clearTimeout(restartT);const r=rec=new SR();sess++;used={};pauseIdx=-1;born=Date.now();got=false;
+  r.continuous=true;r.interimResults=true;r.maxAlternatives=5;r.lang=(navigator.language||'').startsWith('en')?navigator.language:'en-US';
+  r.onstart=()=>{if(rec!==r)return;clearTimeout(offT);mic='on';if(mode!=='idle')status()};
+  r.onresult=e=>{if(rec!==r)return;got=true;onHeard(e)};
+  r.onerror=e=>{if(rec!==r)return;console.log('mic',e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){
       // Some phones want a fresh tap before the microphone may start
       if(Date.now()-tapAt>3000)needTap();else{mic='denied';want=false;put('last',null);say('Microphone blocked.')}}else if(e.error==='audio-capture')quick=9};
-  r.onend=()=>{rec=null;clearTimeout(offT);if(mic==='on'){if(want)offT=setTimeout(()=>{if(mic==='on'){mic='off';status()}},1500);else mic='off'}quick=!got&&Date.now()-born<1200?quick+1:0;
+  r.onend=()=>{if(rec!==r)return;rec=null;clearTimeout(offT);if(mic==='on'){if(want)offT=setTimeout(()=>{if(mic==='on'&&!rec){mic='off';status()}},1500);else mic='off'}quick=!got&&Date.now()-born<1200?quick+1:0;
     if(quick>5){quick=0;want=false;mic='off';status();say('Microphone stopped.')}
-    if(want)setTimeout(()=>want&&micOn(),quick*200+20)};
-  try{r.start()}catch{rec=null}}
-function micOff(){want=false;try{rec?.abort()}catch{}}
+    if(want)restartT=setTimeout(()=>want&&micOn(),quick*200+50)};
+  try{r.start()}catch{rec=null;if(want)restartT=setTimeout(()=>want&&micOn(),300)}}
+function micOff(){want=false;clearTimeout(restartT);clearTimeout(offT);const r=rec;rec=null;if(mic==='on')mic='off';try{r?.abort()}catch{}}
 function onHeard(e){clearTimeout(resT);const S=sess;
   // Chrome splits a phrase into several guesses, then folds them into one; drop the guesses it folded away
   for(const k of [...heard.keys()])if(k.startsWith(S+':')&&+k.split(':')[1]>=e.results.length)heard.delete(k);
   for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i],w=r[0].transcript.trim().split(/\s+/);let t=w.slice(used[i]||0).join(' ');if(!t)continue;
-    if(mode==='confirm'||!D){used[i]=w.length;continue}
+    if(mode==='confirm'||!D){if(r.isFinal)used[i]=w.length;continue}
     const near=mode==='reading'?[-1,0,1].map(d=>D.S[st.cur+d]?.t||'').join(' '):null;
     if(r.isFinal){let f=command(t,near);for(let a=1;a<r.length&&!f;a++)f=command(r[a].transcript.trim().split(/\s+/).slice(used[i]||0).join(' '),near);if(f){used[i]=w.length;heard.delete(S+':'+i);said();f();return}}
     if(mode==='idle'){if(r.isFinal&&(Core.RES.test(t)||/^(?:start|play|read)(?: reading)?$/i.test(t))){used[i]=w.length;resume();return}continue}
     if(mode==='reading'){const off=Math.max(0,t.split(' ').length-10),tail=t.split(' ').slice(off).join(' '),g=Core.trigger(tail,near);if(!g){
         // The recognizer's second guesses often hold the word when the reader's own voice is mixed in
-        let hit=false;for(let a=1;a<r.length&&!hit;a++){const x=Core.trigger(r[a].transcript.trim().split(/\s+/).slice(-5).join(' '),near);hit=!!x&&/^(pause|paws|paused|stop)$/.test(x.word)}
-        if(hit){used[i]=w.length;pause()}continue}
+        let hit=false;for(let a=1;a<r.length&&!hit;a++){const alt=r[a].transcript.trim().split(/\s+/).slice(used[i]||0).slice(-10).join(' '),x=Core.trigger(alt,near);hit=!!x&&PAUSE_W.test(x.word)}
+        if(hit){used[i]=w.length;pauseIdx=i;pause()}continue}
       if(/^(go back|skip ahead|faster|slower)$/.test(g.word)){used[i]=w.length;command(g.word)();continue}
-      const plain=/^(p\w+|cause|stop|stop reading|hold on)$/.test(g.word),cut=tail.slice(0,plain?g.end:g.at).split(/\s+/).filter(Boolean).length;
-      used[i]=(used[i]||0)+off+cut;pause();t=w.slice(used[i]).join(' ')}
+      const plain=PAUSE_W.test(g.word),cut=tail.slice(0,plain?g.end:g.at).split(/\s+/).filter(Boolean).length;
+      used[i]=(used[i]||0)+off+cut;pauseIdx=plain?i:-1;pause();t=w.slice(used[i]).join(' ')}
+    if(mode==='paused'&&i===pauseIdx&&PAUSE_W.test(t)){used[i]=w.length;continue}
     const k=S+':'+i,done=Core.RES.test(t),body=done?t.replace(Core.RES,''):t;
     // Some Android phones resend a growing phrase as new results; keep only the longest
     const pk=S+':'+(i-1),pv=heard.get(pk);if(pv&&body.toLowerCase().startsWith(pv.toLowerCase()))heard.delete(pk);
