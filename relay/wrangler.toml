@@ -9,7 +9,7 @@ MODEL = "gemini-3.8-flash-lite-tts"
 DAILY_CHARS = "600000"
 
 [[durable_objects.bindings]]
-name = "margin-mic"
+name = "METER"
 class_name = "Meter"
 
 [[migrations]]
