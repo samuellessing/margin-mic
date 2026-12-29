@@ -1,4 +1,4 @@
-name = "margin-mic-voice"
+name = "margin-mic"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 
@@ -9,7 +9,7 @@ MODEL = "gemini-3.8-flash-lite-tts"
 DAILY_CHARS = "600000"
 
 [[durable_objects.bindings]]
-name = "METER"
+name = "margin-mic"
 class_name = "Meter"
 
 [[migrations]]

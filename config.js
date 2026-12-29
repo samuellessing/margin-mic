@@ -1,2 +1,2 @@
-// Address of the voice relay (relay/worker.js). Empty means the device's own voice only.
-window.MM_RELAY = 'https://margin-mic-voice.samuellessing.workers.dev';
+// Address of the voice relay (relay/worker.js)
+window.MM_RELAY = 'https://margin-mic.samuellessing.workers.dev';

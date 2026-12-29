@@ -1,0 +1,51 @@
+import {spawn} from 'child_process';import http from 'http';import fs from 'fs';
+const out=process.env.OUT||'/tmp';const [,,label,W,H,mobile,full]=process.argv,dir=import.meta.dirname,w=+W,h=+H;
+const spoken=[];let offline=false;const srv=http.createServer((q,s)=>{if(q.url==='/say'){let b='';q.on('data',d=>b+=d);q.on('end',()=>{if(offline)return q.socket.destroy();spoken.push(JSON.parse(b));s.setHeader('content-type','audio/mpeg');s.end(fs.readFileSync(dir+'/silence.mp3'))});return}
+ if(q.url==='/config.js'){s.setHeader('content-type','text/javascript');return s.end("window.MM_RELAY='/say'")}s.setHeader('content-type','text/html');s.end(fs.readFileSync(dir+'/../index.html'))}).listen(0);await new Promise(r=>srv.on('listening',r));
+const prof=`${out}/prof-gh-${label}`,ch=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--remote-debugging-port=0','--no-first-run','--user-data-dir='+prof,'about:blank'],{stdio:['ignore','ignore','pipe']});
+const url=await new Promise(r=>ch.stderr.on('data',d=>{const m=String(d).match(/ws:\S+/);m&&r(m[0])}));
+const port=new URL(url).port,tab=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t=>t.type==='page');
+const ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const pend={};
+ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id)pend[d.id](d.result||d);else if(d.method==='Runtime.exceptionThrown')console.log(label,'FAIL EXC',d.params.exceptionDetails.exception?.description);else if(d.method==='Runtime.consoleAPICalled')console.log(label,'LOG',d.params.args.map(a=>a.value||a.description).join(' '))};
+const cmd=(method,params={})=>new Promise(r=>{pend[++id]=r;ws.send(JSON.stringify({id,method,params}))});
+const ev=async x=>{const r=await cmd('Runtime.evaluate',{expression:x,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)console.log(label,'EVAL',r.exceptionDetails.exception?.description);return r.result?.value};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));const shot=async n=>fs.writeFileSync(`${out}/gh-${label}-${n}.png`,Buffer.from((await cmd('Page.captureScreenshot',{format:'png'})).data,'base64'));
+await cmd('Runtime.enable');await cmd('Page.enable');await cmd('DOM.enable');await cmd('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:out+'/dl-'+label});fs.rmSync(out+'/dl-'+label,{recursive:true,force:true});
+await cmd('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:mobile==='1'?2:1,mobile:mobile==='1'});await cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
+await cmd('Page.addScriptToEvaluateOnNewDocument',{source:`
+ window.webkitSpeechRecognition=window.SpeechRecognition=function(){this.start=()=>{window.R=this;this.res=[];setTimeout(()=>this.onstart(),10)};this.abort=()=>setTimeout(()=>this.onend(),10)};
+ window.hear=(t,fin=true,same=false)=>{const r=[{transcript:t,confidence:.9}];r.isFinal=fin;if(same)R.res[R.res.length-1]=r;else R.res.push(r);R.onresult({resultIndex:R.res.length-1,results:R.res});if(fin&&!R.continuous){const q=R;setTimeout(()=>q.onend(),20)}};`});
+await cmd('Page.navigate',{url:`http://127.0.0.1:${srv.address().port}/`});for(let k=0;k<60&&!(await ev('!!window.__mm'));k++)await wait(100);await wait(300);
+let bad=0;const S=()=>ev(`(()=>({mode:__mm.mode,cur:__mm.st.cur,st:document.getElementById('st').textContent,msg:document.getElementById('msg').textContent,said:document.getElementById('said').textContent,marks:__mm.st.ev.flatMap(v=>v.marks.map(m=>m.type+':'+m.text+'@'+m.from)),cls:document.body.className,voice:__mm.prefs.voice,rate:__mm.prefs.rate||1}))()`);
+const ok=(n,c,x)=>{if(!c)bad++;console.log(label,c?'ok  ':'FAIL',n,c?'':JSON.stringify(x))};
+const until=async(f,ms=4000)=>{let s;for(const t=Date.now();Date.now()-t<ms;){s=await S();if(f(s))return s;await wait(60)}return s};
+const said=t=>spoken.some(x=>x.text.includes(t)),hear=t=>ev(`hear(${JSON.stringify(t)})`),reading=()=>until(s=>s.mode==='reading',7000);
+const tap=async(x,y)=>{for(const type of ['mousePressed','mouseReleased'])await cmd('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1})};
+let chooser=null;const om=ws.onmessage;ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.method==='Page.fileChooserOpened')chooser=d.params;om(m)};await cmd('Page.setInterceptFileChooserDialog',{enabled:true});
+const pick=async f=>{chooser=null;const b=await ev(`(()=>{const r=document.querySelector('#empty label').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`);await tap(...b);await wait(300);if(chooser)await cmd('DOM.setFileInputFiles',{files:[f],backendNodeId:chooser.backendNodeId})};
+let s=await S(),n;await shot('1-empty');
+ok('one control on the page',await ev(`document.querySelectorAll('button,textarea,select,input:not([type=file])').length===0&&document.querySelectorAll('input').length===1`));
+ok('no sideways scroll',await ev('document.documentElement.scrollWidth<=innerWidth'));
+fs.writeFileSync(out+'/bad.pdf','not a pdf');await pick(out+'/bad.pdf');await wait(900);s=await S();ok('bad file says so',s.cls==='e'&&/Could not open/.test(s.msg),s);
+await ev('(async()=>{'+fs.readFileSync(dir+'/sample.js','utf8').replace(/await __mm\.open[\s\S]*$/,'const u=new Uint8Array(await paper());let q="";u.forEach(c=>q+=String.fromCharCode(c));window.B=btoa(q)')+'})()');
+const pdf=process.env.REAL||out+'/Sample-'+label+'.pdf';if(!process.env.REAL)fs.writeFileSync(pdf,Buffer.from(await ev('B'),'base64'));
+await pick(pdf);s=await reading();await wait(300);s=await S();ok('reads by itself after choosing',s.mode==='reading'&&s.st==='Reading',s);await shot('2-reading');
+await ev(`hear('something pause',false)`);await wait(80);s=await S();ok('pause',s.mode==='paused',s);
+await ev(`hear('something pause',true,true)`);await wait(250);await hear('annotate this needs a source');await wait(80);await shot('3-listening');ok('words show',/needs a source/.test((await S()).said),await S());
+await hear('resume');s=await reading();ok('resume keeps the note',s.mode==='reading'&&s.marks.some(m=>/^note:This needs a source/.test(m)),s);ok('says Noted',said('Noted.'));
+await wait(200);await hear('underline that');await wait(250);await hear('resume');s=await reading();ok('underline straight away',s.marks.some(m=>m.startsWith('underline')),s);
+n=s.marks.length;await wait(200);await hear('pause');await wait(250);await hear('scratch that');await hear('resume');s=await reading();ok('scratch that',s.marks.length===n-1,s);
+await wait(200);await hear('pause');await wait(250);await hear('underline the sentence about purple giraffes');await hear('resume');s=await reading();ok('a line it cannot find becomes a note',s.marks.some(m=>/purple giraffes/.test(m))&&said('could not find'),s);
+await wait(200);await hear('faster');await wait(100);ok('faster',(await S()).rate>1.1,await S());await wait(100);await hear('slower');await wait(200);
+await hear('go to page two');await wait(400);s=await S();ok('page two',await ev('__mm.D.S[__mm.st.cur].p')===1&&s.mode==='reading',s);
+n=s.cur;await wait(150);await hear('go back');await wait(200);ok('go back',(await S()).cur===n-1,await S());
+await wait(150);await hear('start over');await wait(300);ok('start over',(await S()).cur===0,await S());
+await wait(150);await hear('read my notes');await wait(200);s=await reading();ok('reads notes',said('Page 1. This needs a source'),spoken.slice(-3));
+await wait(200);await hear('change voice');await wait(150);s=await reading();ok('change voice',s.voice==='Charon'&&spoken.at(-1).voice==='Charon',s);
+await wait(200);await hear('save');await wait(900);await reading();await wait(200);await hear('save my notes');await wait(900);s=await reading();
+const F=fs.existsSync(out+'/dl-'+label)?fs.readdirSync(out+'/dl-'+label):[];ok('saves both files',F.some(f=>/annotated\)\.pdf$/.test(f))&&F.some(f=>/notes\)\.docx$/.test(f)),F);
+await wait(200);await tap(w/2,h/3);await wait(120);ok('tap pauses',(await S()).mode==='paused',await S());await tap(w/2,h/3);s=await reading();ok('tap resumes',s.mode==='reading',s);
+if(!process.env.REAL){offline=true;await ev(`indexedDB.open('margin-mic').onsuccess=e=>{const o=e.target.result.transaction('kv','readwrite').objectStore('kv');o.delete(IDBKeyRange.bound('a:','a;'))}`);await wait(100);await hear('go to page two');await wait(1200);s=await until(s=>s.st==='No connection');ok('no signal waits',s.st==='No connection'&&s.mode==='reading',s);offline=false;s=await until(s=>s.st==='Reading',12000);ok('carries on by itself',s.st==='Reading',s)}
+await ev('location.reload()');await wait(2500);s=await S();ok('comes back after a reload',s.cls===''&&s.marks.length>1&&s.st==='Tap to start',s);await shot('4-back');
+await tap(w/2,h/3);s=await reading();ok('one tap starts it',s.mode==='reading',s);await wait(250);await hear('open another');await wait(300);s=await S();ok('open another',s.cls==='e',s);
+console.log(label,bad?bad+' FAILED':'all passed');ws.close();ch.kill();srv.close();process.exit(bad?1:0)
