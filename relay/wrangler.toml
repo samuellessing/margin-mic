@@ -1,0 +1,17 @@
+name = "margin-mic-voice"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ORIGINS = "https://samuellessing.github.io"
+MODEL = "gemini-3.8-flash-lite-tts"
+# For everyone together, per day. 600,000 characters is about eleven hours of listening.
+DAILY_CHARS = "600000"
+
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "Meter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meter"]
