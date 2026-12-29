@@ -81,7 +81,7 @@ h1{display:none}header{justify-content:flex-start}#line{-webkit-line-clamp:3}#ke
 #empty{display:none}
 body.e{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}body.e footer,body.e #notes,body.e #tabs,body.e #sheet{display:none}body.e header .file{position:absolute;opacity:0;pointer-events:none}body.e:has(#pdf:focus-visible) #empty .file{outline:3px solid var(--ink);outline-offset:3px}body.e main{grid-template-columns:minmax(0,1fr)}
 body.e h1{display:block}body.e #view{display:grid;align-content:center;justify-items:center;text-align:center;gap:20px;padding:0 10px 12vh}
-body.e:not(.load) #empty{display:grid;justify-items:center;gap:20px}#empty .file{font:700 28px/1.1 Besley,Georgia,serif;background:var(--btn);border-color:var(--btn);color:#fff;padding:26px 40px}#empty p{margin:0;max-width:24em;font-size:18px}
+body.e:not(.load) #empty{display:grid;justify-items:center;gap:20px}#empty .file{font:700 28px/1.1 Besley,Georgia,serif;background:var(--btn);border-color:var(--btn);color:#fff;padding:26px 40px}
 body.e #msg{font-size:18px;max-width:28em}
 </style></head><body class="e">
 <header><h1>Margin Mic</h1>
@@ -89,7 +89,7 @@ body.e #msg{font-size:18px;max-width:28em}
 <label class="file">Open a PDF<input id="pdf" type="file" accept="application/pdf,.pdf"></label></header>
 <main>
 <section id="view" aria-label="The paper"><div id="msg" role="status" hidden></div>
-<div id="empty"><label class="file" for="pdf">Open a PDF</label><p>It will be read aloud, without the footnotes. Say “pause” to stop and add a note by voice.</p></div>
+<div id="empty"><label class="file" for="pdf">Open a PDF</label></div>
 <div id="pager" hidden><button id="prev" type="button" aria-label="Previous page">‹</button><label>Page <input aria-label="Page number" id="pg" type="number" min="1" inputmode="numeric"></label><span id="of"></span><button id="next" type="button" aria-label="Next page">›</button><button id="zoom" type="button">Zoom</button><button id="here" type="button">Start here</button></div>
 <div id="sheet"></div></section>
 <section id="notes" aria-label="Notes"><h2 id="nh">Notes</h2>
