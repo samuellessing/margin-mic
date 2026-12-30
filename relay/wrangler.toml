@@ -5,6 +5,7 @@ compatibility_date = "2026-11-01"
 [vars]
 ORIGINS = "https://samuellessing.github.io"
 MODEL = "gemini-3.8-flash-lite-tts"
+STT_MODEL = "gemini-3.5-transcribe"
 # For everyone together, per day. 600,000 characters is about eleven hours of listening.
 DAILY_CHARS = "600000"
 

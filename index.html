@@ -307,42 +307,62 @@ function pace(d){rate=Math.max(.7,Math.min(2.2,+(rate+d).toFixed(1)));prefs.rate
 function command(t,echo){const w=t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'').trim().split(/\s+/),e=echo==null?null:' '+echo.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
   for(let k=e==null?0:Math.max(0,w.length-6);k<(e==null?1:w.length);k++){const x=w.slice(k).join(' ');if(e?.includes(' '+x+' '))continue;for(const[re,f]of COMMANDS){const m=x.match(re);if(m)return()=>f(m)}}}
 
-// ---------- The microphone ----------
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,mic=SR?'off':'none',want=false,used={},sess=0,born=0,quick=0,offT=0,got=false,restartT=0,pauseIdx=-1,micErr='';
+// ---------- The microphone (always-on getUserMedia + VAD + Gemini STT) ----------
+const hasMic=!!navigator.mediaDevices?.getUserMedia;
+let mic=hasMic?'off':'none',micStream=null,micCtx=null,micSrc=null,micProc=null,micGain=null,micStarting=false,want=false,heardNo=0;
 const PAUSE_W=/^(?:pause|paws|paused|pauses|pausing|pose|poss|pas|pours|cause|stop|stop reading|hold on)[.!?]?$/i;
-function micOn(){if(!SR){say('This browser cannot listen.');return}if(mic==='denied')return;want=true;if(rec)return;clearTimeout(restartT);const r=rec=new SR();sess++;used={};pauseIdx=-1;born=Date.now();got=false;micErr='';
-  r.continuous=true;r.interimResults=true;r.maxAlternatives=5;r.lang=(navigator.language||'').startsWith('en')?navigator.language:'en-US';
-  r.onstart=()=>{if(rec!==r)return;clearTimeout(offT);mic='on';if($('msg').textContent.startsWith('Microphone'))say();if(mode!=='idle')status()};
-  r.onresult=e=>{if(rec!==r)return;got=true;quick=0;onHeard(e)};
-  r.onerror=e=>{if(rec!==r)return;micErr=e.error;console.log('mic',e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){
-      // Some phones want a fresh tap before the microphone may start
-      if(Date.now()-tapAt>3000)needTap();else{mic='denied';want=false;put('last',null);say('Microphone blocked.')}}else if(e.error==='audio-capture')quick=Math.max(quick,3)};
-  r.onend=()=>{if(rec!==r)return;rec=null;clearTimeout(offT);if(mic==='on'){if(want)offT=setTimeout(()=>{if(mic==='on'&&!rec){mic='off';status()}},1500);else mic='off'}quick=!got&&micErr!=='no-speech'&&Date.now()-born<1500?quick+1:0;
-    if(quick>5){quick=0;want=false;mic='off';status();say('Microphone stopped'+(micErr?' ('+micErr+').':'.'))}
-    if(want)restartT=setTimeout(()=>want&&micOn(),Math.min(2000,quick*350+250))};
-  try{r.start()}catch{rec=null;if(want)restartT=setTimeout(()=>want&&micOn(),400)}}
-function micOff(){want=false;clearTimeout(restartT);clearTimeout(offT);const r=rec;rec=null;if(mic==='on')mic='off';try{r?.abort()}catch{}}
-function onHeard(e){clearTimeout(resT);const S=sess;
-  // Chrome splits a phrase into several guesses, then folds them into one; drop the guesses it folded away
-  for(const k of [...heard.keys()])if(k.startsWith(S+':')&&+k.split(':')[1]>=e.results.length)heard.delete(k);
-  for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i],w=r[0].transcript.trim().split(/\s+/);let t=w.slice(used[i]||0).join(' ');if(!t)continue;
-    if(mode==='confirm'||!D){if(r.isFinal)used[i]=w.length;continue}
-    const near=mode==='reading'?[-1,0,1].map(d=>D.S[st.cur+d]?.t||'').join(' '):null;
-    if(r.isFinal){let f=command(t,near);for(let a=1;a<r.length&&!f;a++)f=command(r[a].transcript.trim().split(/\s+/).slice(used[i]||0).join(' '),near);if(f){used[i]=w.length;heard.delete(S+':'+i);said();f();return}}
-    if(mode==='idle'){if(r.isFinal&&(Core.RES.test(t)||/^(?:start|play|read)(?: reading)?$/i.test(t))){used[i]=w.length;resume();return}continue}
-    if(mode==='reading'){const off=Math.max(0,t.split(' ').length-10),tail=t.split(' ').slice(off).join(' '),g=Core.trigger(tail,near);if(!g){
-        // The recognizer's second guesses often hold the word when the reader's own voice is mixed in
-        let hit=false;for(let a=1;a<r.length&&!hit;a++){const alt=r[a].transcript.trim().split(/\s+/).slice(used[i]||0).slice(-10).join(' '),x=Core.trigger(alt,near);hit=!!x&&PAUSE_W.test(x.word)}
-        if(hit){used[i]=w.length;pauseIdx=i;pause()}continue}
-      if(/^(go back|skip ahead|faster|slower)$/.test(g.word)){used[i]=w.length;command(g.word)();continue}
-      const plain=PAUSE_W.test(g.word),cut=tail.slice(0,plain?g.end:g.at).split(/\s+/).filter(Boolean).length;
-      used[i]=(used[i]||0)+off+cut;pauseIdx=plain?i:-1;pause();t=w.slice(used[i]).join(' ')}
-    if(mode==='paused'&&i===pauseIdx&&PAUSE_W.test(t)){used[i]=w.length;continue}
-    const k=S+':'+i,done=Core.RES.test(t),body=done?t.replace(Core.RES,''):t;
-    // Some Android phones resend a growing phrase as new results; keep only the longest
-    const pk=S+':'+(i-1),pv=heard.get(pk);if(pv&&body.toLowerCase().startsWith(pv.toLowerCase()))heard.delete(pk);
-    heard.set(k,body);said();
-    if(done){const fin=()=>{if(mode==='paused'){for(let j=0;j<=i;j++)used[j]=S===sess&&e.results[j]?e.results[j][0].transcript.trim().split(/\s+/).length:0;resume()}};if(r.isFinal){fin();return}resT=setTimeout(fin,800)}}}
+function wav16k(chunks,sr){let len=0;for(const c of chunks)len+=c.length;
+  const ratio=sr/16000,n=Math.max(1,Math.floor(len/ratio)),buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+  const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  str(0,'RIFF');v.setUint32(4,36+n*2,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,n*2,true);
+  const flat=new Float32Array(len);let off=0;for(const c of chunks){flat.set(c,off);off+=c.length}
+  for(let i=0;i<n;i++){const x=i*ratio,k=Math.floor(x),f=x-k,a=flat[k]||0,b=flat[Math.min(k+1,len-1)]||0,s=Math.max(-1,Math.min(1,a+(b-a)*f));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}
+  const u=new Uint8Array(buf);let bin='';for(let i=0;i<u.length;i+=8192)bin+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(bin)}
+async function transcribe(chunks,sr){const b64=wav16k(chunks,sr),c=new AbortController(),tm=setTimeout(()=>c.abort(),15000);
+  try{const r=await fetch(RELAY,{method:'POST',body:JSON.stringify({audio:b64,mime:'audio/wav'}),signal:c.signal});
+    if(!r.ok){const j=await r.json().catch(()=>({}));if(j.why==='limit')say('Daily voice limit reached.');return}
+    const j=await r.json();if(j?.text)heardText(j.text.trim())}catch(e){console.log('hear',e)}finally{clearTimeout(tm)}}
+async function micOn(){if(!hasMic){say('This browser cannot listen.');return}if(mic==='denied')return;want=true;
+  if(micStream){if(micCtx?.state==='suspended')micCtx.resume().catch(()=>{});if(mic!=='on'){mic='on';status()}return}
+  if(micStarting)return;micStarting=true;
+  try{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+    if(!want){s.getTracks().forEach(t=>t.stop());return}
+    micStream=s;const tr=s.getAudioTracks()[0];if(tr)tr.onended=()=>{if(micStream!==s)return;micOff(true);if(want)setTimeout(()=>want&&micOn(),400)};
+    const AC=window.AudioContext||webkitAudioContext;micCtx=new AC();if(micCtx.state==='suspended')await micCtx.resume().catch(()=>{});
+    micSrc=micCtx.createMediaStreamSource(s);micProc=micCtx.createScriptProcessor(2048,1,1);micGain=micCtx.createGain();micGain.gain.value=0;
+    let floor=.008,speaking=false,hot=0,silMs=0,speechMs=0,pre=[],chunks=[];
+    micProc.onaudioprocess=e=>{if(micStream!==s)return;
+      if(!D||mode==='confirm'){speaking=false;hot=0;chunks=[];pre=[];return}
+      const f=e.inputBuffer.getChannelData(0),dt=f.length/micCtx.sampleRate*1000;
+      let sum=0;for(let i=0;i<f.length;i++)sum+=f[i]*f[i];const rms=Math.sqrt(sum/f.length);
+      if(!speaking){floor=Math.max(.002,Math.min(.06,floor*.96+rms*.04));
+        pre.push(new Float32Array(f));if(pre.length>8)pre.shift();
+        if(rms>Math.max(.015,floor*2.6)){if(++hot>=2){speaking=true;chunks=pre;pre=[];silMs=0;speechMs=0}}else hot=0;return}
+      chunks.push(new Float32Array(f));speechMs+=dt;
+      if(rms>Math.max(.011,floor*1.9))silMs=0;else silMs+=dt;
+      const endSil=mode==='paused'?1100:500,maxDur=mode==='paused'?25000:6000;
+      if(silMs>=endSil||speechMs>=maxDur){const cap=chunks,sr=micCtx.sampleRate,voiced=speechMs-silMs;
+        speaking=false;hot=0;chunks=[];if(voiced>=150)transcribe(cap,sr)}};
+    micSrc.connect(micProc);micProc.connect(micGain);micGain.connect(micCtx.destination);
+    mic='on';if($('msg').textContent.startsWith('Microphone'))say();if(mode!=='idle')status()
+  }catch(e){console.log('mic',e);if(e.name==='NotAllowedError'||e.name==='PermissionDeniedError'||e.name==='SecurityError'){
+      if(Date.now()-tapAt>3000)needTap();else{mic='denied';want=false;put('last',null);say('Microphone blocked.')}
+    }else{mic='off';status();say('Microphone unavailable.')}}finally{micStarting=false}}
+function micOff(keepWant){if(!keepWant)want=false;const s=micStream;micStream=null;
+  try{micProc?.disconnect();micSrc?.disconnect();micGain?.disconnect();micCtx?.close()}catch{}
+  micProc=micSrc=micGain=micCtx=null;if(s)s.getTracks().forEach(t=>t.stop());if(mic==='on')mic='off'}
+function heardText(raw){clearTimeout(resT);if(!raw||mode==='confirm'||!D)return;
+  const near=mode==='reading'?[-1,0,1].map(d=>D.S[st.cur+d]?.t||'').join(' '):null;
+  const f=command(raw,near);if(f){f();return}
+  if(mode==='idle'){if(Core.RES.test(raw)||/^(?:start|play|read)(?: reading)?$/i.test(raw))resume();return}
+  if(mode==='reading'){const w=raw.trim().split(/\s+/),off=Math.max(0,w.length-10),tail=w.slice(off).join(' '),g=Core.trigger(tail,near);if(!g)return;
+    if(/^(go back|skip ahead|faster|slower)$/.test(g.word)){command(g.word)();return}
+    const plain=PAUSE_W.test(g.word),rest=tail.slice(plain?g.end:g.at).trim();pause();if(!rest)return;raw=rest}
+  if(mode==='paused'&&PAUSE_W.test(raw)&&!heard.size)return;
+  const done=Core.RES.test(raw),body=(done?raw.replace(Core.RES,''):raw).trim();
+  if(body){heard.set('h:'+(++heardNo),body);said()}
+  if(done)resume()}
 
 // ---------- Saving ----------
 const quote=(a,b)=>D.S.slice(a,b+1).map(s=>s.t).join(' '),V={note:'Note',underline:'Underlined',highlight:'Highlighted'},sorted=()=>[...st.ev].sort((a,b)=>a.i-b.i||a.t-b.t);
@@ -387,6 +407,6 @@ $('pdf').onchange=e=>{const f=e.target.files[0];e.target.value='';take(f)};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();take(e.dataTransfer.files[0])});
 addEventListener('pagehide',keep);
 get('last').then(l=>{if(l?.bytes)open(l.bytes,l.name)});
-window.__mm={get D(){return D},get st(){return st},get mode(){return mode},prefs,annotated,wordFile,open,keep};
+window.__mm={get D(){return D},get st(){return st},get mode(){return mode},get mic(){return mic},hear:heardText,prefs,annotated,wordFile,open,keep};
 }
 </script></body></html>

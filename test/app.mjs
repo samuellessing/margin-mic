@@ -1,6 +1,6 @@
 import {spawn} from 'child_process';import http from 'http';import fs from 'fs';
 const out=process.env.OUT||'/tmp';const [,,label,W,H,mobile,full]=process.argv,dir=import.meta.dirname,w=+W,h=+H;
-const spoken=[];let offline=false;const srv=http.createServer((q,s)=>{if(q.url==='/say'){let b='';q.on('data',d=>b+=d);q.on('end',()=>{if(offline)return q.socket.destroy();spoken.push(JSON.parse(b));s.setHeader('content-type','audio/mpeg');s.end(fs.readFileSync(dir+'/silence.mp3'))});return}
+const spoken=[];let offline=false,nextHeard='';const srv=http.createServer((q,s)=>{if(q.url==='/say'){let b='';q.on('data',d=>b+=d);q.on('end',()=>{if(offline)return q.socket.destroy();const j=JSON.parse(b);if(j.audio){s.setHeader('content-type','application/json');return s.end(JSON.stringify({text:nextHeard}))}spoken.push(j);s.setHeader('content-type','audio/mpeg');s.end(fs.readFileSync(dir+'/silence.mp3'))});return}
  if(q.url==='/config.js'){s.setHeader('content-type','text/javascript');return s.end("window.MM_RELAY='/say'")}s.setHeader('content-type','text/html');s.end(fs.readFileSync(dir+'/../index.html'))}).listen(0);await new Promise(r=>srv.on('listening',r));
 const prof=`${out}/prof-gh-${label}`,ch=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--remote-debugging-port=0','--no-first-run','--user-data-dir='+prof,'about:blank'],{stdio:['ignore','ignore','pipe']});
 const url=await new Promise(r=>ch.stderr.on('data',d=>{const m=String(d).match(/ws:\S+/);m&&r(m[0])}));
@@ -13,8 +13,10 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));const shot=async n=>fs.writeFile
 await cmd('Runtime.enable');await cmd('Page.enable');await cmd('DOM.enable');await cmd('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:out+'/dl-'+label});fs.rmSync(out+'/dl-'+label,{recursive:true,force:true});
 await cmd('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:mobile==='1'?2:1,mobile:mobile==='1'});await cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
 await cmd('Page.addScriptToEvaluateOnNewDocument',{source:`
- window.webkitSpeechRecognition=window.SpeechRecognition=function(){this.start=()=>{window.R=this;this.res=[];setTimeout(()=>this.onstart(),10)};this.abort=()=>setTimeout(()=>this.onend(),10)};
- window.hear=(t,fin=true,same=false)=>{const r=[{transcript:t,confidence:.9}];r.isFinal=fin;if(same)R.res[R.res.length-1]=r;else R.res.push(r);R.onresult({resultIndex:R.res.length-1,results:R.res});if(fin&&!R.continuous){const q=R;setTimeout(()=>q.onend(),20)}};`});
+ window.__micStarts=0;
+ const _md=navigator.mediaDevices||(navigator.mediaDevices={});
+ _md.getUserMedia=async()=>{window.__micStarts++;const c=new(window.AudioContext||webkitAudioContext)();const d=c.createMediaStreamDestination();return d.stream};
+ window.hear=t=>window.__mm.hear(t);`});
 await cmd('Page.navigate',{url:`http://127.0.0.1:${srv.address().port}/`});for(let k=0;k<60&&!(await ev('!!window.__mm'));k++)await wait(100);await wait(300);
 let bad=0;const S=()=>ev(`(()=>({mode:__mm.mode,cur:__mm.st.cur,st:document.getElementById('st').textContent,msg:document.getElementById('msg').textContent,said:document.getElementById('said').textContent,marks:__mm.st.ev.flatMap(v=>v.marks.map(m=>m.type+':'+m.text+'@'+m.from)),cls:document.body.className,voice:__mm.prefs.voice,rate:__mm.prefs.rate||1}))()`);
 const ok=(n,c,x)=>{if(!c)bad++;console.log(label,c?'ok  ':'FAIL',n,c?'':JSON.stringify(x))};
@@ -30,9 +32,9 @@ fs.writeFileSync(out+'/bad.pdf','not a pdf');await pick(out+'/bad.pdf');await wa
 await ev('(async()=>{'+fs.readFileSync(dir+'/sample.js','utf8').replace(/await __mm\.open[\s\S]*$/,'const u=new Uint8Array(await paper());let q="";u.forEach(c=>q+=String.fromCharCode(c));window.B=btoa(q)')+'})()');
 const pdf=process.env.REAL||out+'/Sample-'+label+'.pdf';if(!process.env.REAL)fs.writeFileSync(pdf,Buffer.from(await ev('B'),'base64'));
 await pick(pdf);s=await reading();await wait(300);s=await S();ok('reads by itself after choosing',s.mode==='reading'&&s.st==='Reading',s);await shot('2-reading');
-await ev(`hear('something pause',false)`);await wait(80);s=await S();ok('pause',s.mode==='paused',s);
-await ev(`hear('something pause',true,true)`);await wait(250);await hear('annotate this needs a source');await wait(80);await shot('3-listening');ok('words show',/needs a source/.test((await S()).said),await S());
-await hear('resume');s=await reading();ok('resume keeps the note',s.mode==='reading'&&s.marks.some(m=>/^note:This needs a source/.test(m)),s);ok('says Noted',said('Noted.'));
+await ev(`hear('something pause')`);await wait(80);s=await S();ok('pause',s.mode==='paused'&&await ev('__mm.mic')==='on',s);
+await hear('annotate this needs a source');await wait(80);await shot('3-listening');ok('words show',/needs a source/.test((await S()).said),await S());
+await hear('unpause');s=await reading();ok('unpause keeps the note',s.mode==='reading'&&s.marks.some(m=>/^note:This needs a source/.test(m)),s);ok('says Noted',said('Noted.'));ok('mic stays on without restarting',await ev('window.__micStarts')===1,await ev('window.__micStarts'));
 await wait(200);await hear('underline that');await wait(250);await hear('resume');s=await reading();ok('underline straight away',s.marks.some(m=>m.startsWith('underline')),s);
 n=s.marks.length;await wait(200);await hear('pause');await wait(250);await hear('scratch that');await hear('resume');s=await reading();ok('scratch that',s.marks.length===n-1,s);
 await wait(200);await hear('pause');await wait(250);await hear('underline the sentence about purple giraffes');await hear('resume');s=await reading();ok('a line it cannot find becomes a note',s.marks.some(m=>/purple giraffes/.test(m))&&said('could not find'),s);
